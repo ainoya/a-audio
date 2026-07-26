@@ -45,8 +45,20 @@ fn decodes_vorbis_in_webm() {
 }
 
 #[test]
+#[cfg(feature = "aac-decoder")]
 fn decodes_aac_in_m4a() {
     assert_sane(include_bytes!("fixtures/tone.aac.m4a"), "aac/m4a");
+}
+
+#[test]
+#[cfg(not(feature = "aac-decoder"))]
+fn rejects_aac_without_opt_in_feature() {
+    let err = decode::decode(include_bytes!("fixtures/tone.aac.m4a"))
+        .expect_err("AAC must be disabled in the default build");
+    assert!(
+        err.to_string().contains("aac-decoder"),
+        "error should explain how to opt in: {err}"
+    );
 }
 
 #[test]

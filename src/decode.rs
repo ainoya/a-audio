@@ -5,15 +5,18 @@
 //! `lib.rs`), rather than being split across the `container`/`codec` traits. Those
 //! traits remain the abstraction for the WebCodecs-delegation path.
 //!
-//! Codec routing (all royalty-free — AAC is intentionally NOT decoded here, it goes
-//! through WebCodecs):
+//! Codec routing:
 //! - **Opus** — Symphonia has no Opus decoder, so we use its MKV reader purely to demux
 //!   packets and decode them with the pure-Rust `opus-decoder` crate.
-//! - **Vorbis** (and other Symphonia-native codecs) — decoded by Symphonia directly.
+//! - **Vorbis** — decoded by Symphonia directly.
+//! - **AAC** — disabled by default. Enable the `aac-decoder` Cargo feature to decode it
+//!   in-WASM, or use `demux()` and a platform codec such as WebCodecs.
 
 use std::io::Cursor;
 
 use symphonia::core::audio::SampleBuffer;
+#[cfg(not(feature = "aac-decoder"))]
+use symphonia::core::codecs::CODEC_TYPE_AAC;
 use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL, CODEC_TYPE_OPUS};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::{FormatOptions, FormatReader};
@@ -59,7 +62,14 @@ pub fn decode(input: &[u8]) -> Result<AudioBuffer> {
         return decode_opus(format.as_mut(), track_id, channels);
     }
 
-    // Symphonia-native codecs (Vorbis, ...).
+    #[cfg(not(feature = "aac-decoder"))]
+    if codec_params.codec == CODEC_TYPE_AAC {
+        return Err(AudioError::NotImplemented(
+            "AAC decoding is not enabled; use demux() with a platform codec or rebuild with the `aac-decoder` feature",
+        ));
+    }
+
+    // Symphonia-native codecs (Vorbis, and AAC when explicitly enabled).
     let mut decoder = symphonia::default::get_codecs()
         .make(&codec_params, &DecoderOptions::default())
         .map_err(|e| AudioError::Codec(format!("no decoder for track: {e}")))?;

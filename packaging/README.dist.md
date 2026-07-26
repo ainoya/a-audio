@@ -1,7 +1,7 @@
 # a-audio
 
-WebM/M4A audio **encode & decode** (Opus/Vorbis/AAC) in a single WebAssembly module,
-with **Silero VAD** built in. One package for **Node, the browser, bundlers, Deno and
+WebM audio **encode & decode** (Opus/Vorbis), M4A demux, and **Silero VAD** in a
+single WebAssembly module. One package for **Node, the browser, bundlers, Deno and
 Workers** — no native addons, no model files, no runtime dependencies.
 
 libopus and the Silero VAD model are compiled straight into the wasm module, so the whole
@@ -44,11 +44,11 @@ const { webm: trimmed, inputDurationSec, outputDurationSec } = audio.vadTrimWebm
 
 ### API
 
-- `decode(bytes) => { sampleRate, channels, samples }` — auto-detects WebM/M4A.
+- `decode(bytes) => { sampleRate, channels, samples }` — decodes WebM/Opus or WebM/Vorbis.
 - `encodeWebmOpus(pcm, channels, sampleRate?, bitrate?) => Uint8Array`
 - `vadTrimWebm(bytes, opts?) => { webm, inputDurationSec, outputDurationSec }`
 - `vadTrim(bytes, threshold?, minSpeechMs?, minSilenceMs?, speechPadMs?) => VadTrimmed` — speech PCM instead of a re-encoded file.
-- `demux(bytes)` / `muxOpusWebm(...)` — WebCodecs-delegation path (AAC etc.).
+- `demux(bytes)` / `muxOpusWebm(...)` — platform-codec delegation path (AAC etc.).
 - `raw` — the underlying wasm-bindgen module (also importable as `a-audio/raw`).
 
 ### Error handling
@@ -67,9 +67,14 @@ to a worker if you must keep an event loop responsive) are the embedder's respon
 
 - **Node** loads the wasm from disk; **browsers/bundlers** fetch it next to the module
   (`new URL('a_audio_bg.wasm', import.meta.url)`), which Vite/webpack emit as an asset.
-- AAC is decode-only and browser-first (via WebCodecs); in Node prefer Opus. See the
-  project repository for the codec/patent details.
+- AAC decoding is intentionally not embedded in the standard npm package. Use `demux()`
+  with a platform codec such as WebCodecs, or build the Rust crate from source with the
+  opt-in `aac-decoder` feature after reviewing the codec/patent implications.
 
 ## License
 
 MIT OR Apache-2.0
+
+Both license texts and `THIRD_PARTY_LICENSES.html` are included in this package.
+The third-party file includes notices and source links for the MPL-2.0 Rust components,
+BSD-licensed libopus, and MIT-licensed Silero VAD model.

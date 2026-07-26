@@ -5,15 +5,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 A Rust library compiled to WebAssembly (via wasm-bindgen / wasm-pack) that encodes
-and decodes **WebM** (Matroska; Opus/Vorbis) and **M4A** (ISO-BMFF; AAC) audio, for
-use from both Node.js and the browser. The codec strategy is **pure Rust** — avoid
+and decodes **WebM** (Matroska; Opus/Vorbis), demuxes **M4A** (ISO-BMFF; AAC), and
+optionally decodes AAC when explicitly enabled, for use from both Node.js and the
+browser. The codec strategy is **pure Rust** — avoid
 pulling in C/C++ (emscripten/FFI) dependencies; that constraint is a deliberate
 project decision, not an accident. The **one scoped exception is libopus**, compiled
 into the wasm module for Opus encode+decode (no pure-Rust Opus encoder exists; see
 "Codec strategy"). Everything else — containers, VAD, resampling — is pure Rust.
 
 Status:
-- **Decode works** for WebM (Opus/Vorbis) and M4A (AAC) — `src/decode.rs`, verified
+- **Decode works** for WebM (Opus/Vorbis) by default. M4A/AAC demux works, while
+  in-WASM AAC decode is opt-in via the `aac-decoder` Cargo feature — `src/decode.rs`
   end-to-end against ffmpeg-generated fixtures in `tests/e2e_decode.rs`. In the wasm
   build, Opus decode uses in-module libopus (fast); on the host target it uses the
   pure-Rust `opus-decoder` crate (keeps `cargo test` free of the C toolchain).
@@ -48,8 +50,9 @@ a `.webm`/`.m4a` file to PCM (or back) on its own. This library is that missing 
 **Delegate patented codecs to WebCodecs; keep royalty-free codecs in-WASM.** Two paths,
 selected by codec:
 
-- **In-WASM path** — Opus/Vorbis (royalty-free). Decode is fully in-crate; encode muxes
-  in-crate but the Opus *codec* is bundled libopus-WASM (see "Encode: WebM/Opus").
+- **In-WASM path** — Opus/Vorbis (royalty-free) by default. Decode is fully in-crate;
+  encode muxes in-crate but the Opus *codec* is bundled libopus-WASM (see
+  "Encode: WebM/Opus"). AAC decode is available only in explicit `aac-decoder` builds.
   JS API: `decode(bytes) -> DecodedAudio`, `encode(samples, ...) -> Uint8Array`.
 - **WebCodecs-delegation path** — for AAC (patent-encumbered), the crate does containers
   only and never links a patented codec. JS API: `demux(bytes) -> DemuxResult` (codec
@@ -147,12 +150,12 @@ plain conv/LSTM graph → `models/silero_vad_16k.onnx` (tracked; it's a build in
 tract. Regenerate: `mise run prepare-model`.
 
 Tests (`node --test 'test/*.test.ts'`, or `mise run test-node`):
-- `test/vad.e2e.test.ts` — in-process pipeline on a padded-speech fixture (+ a threshold
-  override assertion that the tuning params take effect).
+- `test/vad.e2e.test.ts` — in-process pipeline on an ffmpeg-generated synthetic tone;
+  verifies that non-speech is removed and the cached VAD remains reusable.
 - `test/server.e2e.test.ts` — spawns `server.ts`, uploads over HTTP.
 - `test/docker.e2e.test.ts` — builds/runs the image and uploads; **auto-skips if the
-  Docker daemon is down**. Fixture `tests/fixtures/speech.padded.webm` = 1s silence +
-  ~6s `say` speech + 1s silence, so trimming is observable (output shorter than input).
+  Docker daemon is down**. All committed audio fixtures are generated synthetic tones;
+  do not commit macOS System Voice output because its license prohibits public sharing.
 
 ## Toolchain & commands
 
@@ -265,7 +268,8 @@ The pure-Rust decision collides with a real gap: mature pure-Rust support is une
 Before adding a dependency, verify it is actually pure Rust (no `*-sys` C bindings).
 
 - **Decode** is well-covered by [Symphonia] (already a dependency): ISO-MP4/M4A and
-  MKV/WebM demuxers, AAC-LC and Vorbis decoders. **Symphonia does NOT decode Opus** — so
+  MKV/WebM demuxers, Vorbis by default, and AAC-LC behind `aac-decoder`.
+  **Symphonia does NOT decode Opus** — so
   `src/decode.rs` uses Symphonia's MKV reader to demux Opus packets, then decodes them with
   **in-module libopus on wasm32** and the pure-Rust `opus-decoder` crate on the host target
   (cfg-split, so `cargo test` needs no C toolchain). Tested (`tests/e2e_decode.rs`). Trap:
@@ -273,15 +277,17 @@ Before adding a dependency, verify it is actually pure Rust (no `*-sys` C bindin
   (C libopus) → rejected. Vet every codec crate's tree.
 - **Encode** — no mature *pure-Rust* Opus encoder exists, so Opus encode uses **libopus
   compiled into the wasm module** (build.rs; the one scoped C exception — see "Encode &
-  decode"). **AAC encode/decode is NOT implemented in-WASM by decision** — it goes through
-  the WebCodecs path (`demux`/`mux`); see "Codec strategy" above.
+  decode"). AAC encode is delegated to a platform codec; AAC decode is also delegated by
+  default but can be explicitly compiled in with `aac-decoder`.
 - **WebM muxing** is implemented in pure Rust — a minimal Matroska writer in
   `container/webm.rs` (single Opus track, SimpleBlocks, cluster-split on the i16 timecode
   limit; no cues/seeking). Externally validated with ffprobe/ffmpeg. `mp4` covers M4A muxing.
 
-The in-WASM codec work is Opus (libopus) + Vorbis (Symphonia decode). AAC never goes
-in-WASM. Beyond the scoped libopus exception, do not reach for another C/emscripten
-dependency without raising it with the user — that would reverse a project decision.
+The default in-WASM codec work is Opus (libopus) + Vorbis (Symphonia decode). AAC goes
+in-WASM only when the `aac-decoder` Cargo feature is explicitly enabled; the published npm
+package never enables it. Beyond the scoped libopus exception, do not reach for another
+C/emscripten dependency without raising it with the user — that would reverse a project
+decision.
 
 [Symphonia]: https://github.com/pdeljanov/symphonia
 
@@ -291,8 +297,9 @@ Two independent axes — pure Rust addresses only the first:
 
 - **Software license (copyright).** Our own code is `MIT OR Apache-2.0`. Vet each
   dependency: Symphonia is **MPL-2.0** (file-level copyleft — fine to link into this
-  library, but note it in README since it is not MIT/Apache); `mp4` and wasm-bindgen
-  are permissive. Confirm the license of any new dependency before adding it.
+  library) and tract brings in the MPL-2.0 `dyn-eq` crate; `mp4` and wasm-bindgen are
+  permissive. `mise run licenses` generates the notices and source links required by the
+  published npm package. Confirm the license of any new dependency before adding it.
 - **Patents (follow the algorithm, not the language).** Reimplementing a codec in pure
   Rust does NOT avoid its patents.
   - **Opus, Vorbis, WebM/Matroska** — royalty-free by design. Safe to implement.
@@ -301,9 +308,10 @@ Two independent axes — pure Rust addresses only the first:
     are likely largely expired, but HE-AAC (SBR/PS) and jurisdiction differences remain.
     Not legal advice — get review before commercial distribution.
 
-Practical consequence: the **WebM + Opus/Vorbis** path is the low-risk core. Treat the
-**AAC/M4A** path as needing a scope decision (e.g. decode-only, assume expired AAC-LC),
-and raise patent questions with the user rather than deciding silently.
+Practical consequence: the **WebM + Opus/Vorbis** path is the low-risk core. The standard
+npm build demuxes M4A but delegates AAC decode to the platform. Treat opt-in
+`aac-decoder` builds as needing an explicit patent scope decision, and raise patent
+questions with the user rather than deciding silently.
 
 ## Conventions
 

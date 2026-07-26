@@ -1,16 +1,18 @@
 # a-audio
 
-A Rust library, compiled to WebAssembly, for **encoding and decoding WebM and M4A
-audio** — usable from both Node.js and the browser.
+A Rust library, compiled to WebAssembly, for **encoding and decoding WebM audio**
+and demuxing M4A — usable from both Node.js and the browser.
 
 - **WebM** (Matroska container) — Opus / Vorbis audio
-- **M4A** (ISO-BMFF / MP4 container) — AAC audio
+- **M4A** (ISO-BMFF / MP4 container) — AAC demux by default; opt-in decoding
 
 The public API works in terms of interleaved 32-bit float PCM, so decoded audio
 drops straight into a Web Audio `AudioBuffer` and encoding accepts the same layout.
 
 > Status: **decode and encode work** for WebM/Opus, verified end-to-end. Decode also
-> works for WebM/Vorbis and M4A/AAC. The pure-Rust **WebM/Opus muxer** is validated with
+> works for WebM/Vorbis. M4A/AAC can be demuxed for a platform decoder; an opt-in
+> `aac-decoder` Cargo feature enables in-WASM AAC decoding. The pure-Rust
+> **WebM/Opus muxer** is validated with
 > ffprobe/ffmpeg. Opus encode/decode use libopus compiled straight into the wasm module,
 > so it is a single module with one linear memory (PCM never crosses a boundary).
 
@@ -29,6 +31,7 @@ mise run setup        # adds the wasm32-unknown-unknown target
 mise run build         # -> ./pkg      (target: web / bundler)
 mise run build-node    # -> ./pkg-node (target: nodejs)
 mise run build-npm     # -> ./dist     (publishable universal npm package)
+mise run build-aac     # -> ./pkg-aac  (opt-in in-WASM AAC decoder)
 ```
 
 All build steps compile libopus into the wasm module via `build.rs` (needs emsdk, and
@@ -38,7 +41,8 @@ All build steps compile libopus into the wasm module via `build.rs` (needs emsdk
 
 `mise run build-npm` assembles a single package (`dist/`) that works in **Node, the
 browser, bundlers, Deno and Workers** — no native addons, no model files, no runtime deps.
-Publish with `cd dist && npm publish`; consume it with:
+The published package intentionally excludes the AAC decoder. Publish with
+`cd dist && npm publish`; consume it with:
 
 ```sh
 npm install a-audio
@@ -61,6 +65,11 @@ module (bundlers emit it as an asset).
 
 Encode/decode/mux and the whole VAD pipeline all run inside that one wasm module (libopus +
 the pure-Rust muxer + tract), so no PCM crosses a module boundary.
+
+`decode()` accepts WebM/Opus and WebM/Vorbis in the standard npm package. For M4A/AAC,
+use `demux()` and pass the returned AAC packets to a platform decoder such as WebCodecs.
+Consumers that explicitly accept the AAC patent-licensing considerations can build from
+source with `--features aac-decoder`.
 
 ### Working in this repo
 
@@ -124,7 +133,8 @@ mise run typecheck    # type-check the TypeScript glue (tsc --noEmit)
 
 Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) at your option.
 
-Note on dependencies: [Symphonia](https://github.com/pdeljanov/symphonia) is MPL-2.0
-(file-level copyleft — fine to link) and libopus (bundled for the Opus codec) is under the
-BSD 3-Clause license. See [CLAUDE.md](CLAUDE.md) "Licensing & patents" for the full picture,
-including the AAC/M4A patent caveats.
+Third-party notices are generated into `THIRD_PARTY_LICENSES.html` by `mise run licenses`
+and included in the npm package. [Symphonia](https://github.com/pdeljanov/symphonia) and
+`dyn-eq` are MPL-2.0; their exact source versions are linked from that file. libopus is BSD
+3-Clause and the embedded Silero VAD model is MIT. See [CLAUDE.md](CLAUDE.md)
+"Licensing & patents" for the AAC/M4A patent caveats.

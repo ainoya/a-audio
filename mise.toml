@@ -5,6 +5,7 @@ rust = "latest"
 node = "24"
 # wasm-pack: builds the crate to a Node.js/browser-consumable npm package.
 "cargo:wasm-pack" = "latest"
+"cargo:cargo-about" = { version = "0.9.1", features = "cli" }
 emsdk = "latest"
 # TypeScript compiler for `mise run typecheck` (type-check only; the .ts files run
 # directly on Node 24 via native type stripping, no build/emit step at runtime).
@@ -38,17 +39,34 @@ echo "libopus ready at $DIR"
 [tasks.build]
 description = "Build the npm package (web + Node.js) into ./pkg"
 depends = ["fetch-opus"]
-run = "wasm-pack build --target web --out-dir pkg"
+run = "wasm-pack build --target web --out-dir pkg --no-default-features --features console_error_panic_hook"
 
 [tasks.build-node]
 description = "Build for Node.js consumers"
 depends = ["fetch-opus"]
-run = "wasm-pack build --target nodejs --out-dir pkg-node"
+run = "wasm-pack build --target nodejs --out-dir pkg-node --no-default-features --features console_error_panic_hook"
+
+[tasks.build-aac]
+description = "Opt-in web build with the in-WASM AAC decoder enabled"
+depends = ["fetch-opus"]
+run = "wasm-pack build --target web --out-dir pkg-aac --features aac-decoder"
+
+[tasks.build-node-aac]
+description = "Opt-in Node.js build with the in-WASM AAC decoder enabled"
+depends = ["fetch-opus"]
+run = "wasm-pack build --target nodejs --out-dir pkg-node-aac --features aac-decoder"
 
 [tasks.build-npm]
 description = "Assemble the publishable universal npm package into ./dist (node + browser)"
-depends = ["build"]
+depends = ["build", "licenses"]
 run = "bash packaging/build-npm.sh"
+
+[tasks.licenses]
+description = "Generate third-party license notices for the default wasm32 build"
+run = '''
+cargo about generate about.hbs --locked --fail --target wasm32-unknown-unknown --no-default-features --features console_error_panic_hook --output-file THIRD_PARTY_LICENSES.html
+node -e "const fs=require('node:fs');const p='THIRD_PARTY_LICENSES.html';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace(/[ \t\r]+$/gm,''))"
+'''
 
 [tasks.test]
 description = "Run Rust unit tests on the host target"
@@ -60,7 +78,13 @@ run = "wasm-pack test --headless --firefox"
 
 [tasks.fetch-model]
 description = "Download the raw Silero VAD ONNX model into ./models"
-run = "curl -sL --create-dirs -o models/silero_vad.onnx https://huggingface.co/onnx-community/silero-vad/resolve/main/onnx/model.onnx"
+run = '''
+set -euo pipefail
+MODEL_URL="https://huggingface.co/onnx-community/silero-vad/resolve/730bca06348210595fb8cc15f28538707e58abbb/onnx/model.onnx"
+MODEL_SHA256="a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808"
+curl -sL --fail --create-dirs -o models/silero_vad.onnx "$MODEL_URL"
+printf '%s  %s\n' "$MODEL_SHA256" "models/silero_vad.onnx" | shasum -a 256 -c -
+'''
 
 [tasks.prepare-model]
 description = "Regenerate the folded 16k model tract can run (needs the .venv-onnx tooling)"

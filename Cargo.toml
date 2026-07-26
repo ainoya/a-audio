@@ -17,8 +17,10 @@ wasm-bindgen = "0.2"
 console_error_panic_hook = { version = "0.1", optional = true }
 
 # --- Decode path (pure Rust) ---
-# Symphonia provides pure-Rust demuxers (MKV/WebM, ISO-MP4/M4A) and decoders (AAC-LC, Vorbis, ...).
-symphonia = { version = "0.5", default-features = false, features = ["isomp4", "mkv", "aac", "vorbis"] }
+# Symphonia provides pure-Rust demuxers (MKV/WebM, ISO-MP4/M4A) and the Vorbis decoder.
+# AAC decoding is intentionally opt-in because shipping an AAC implementation can carry
+# patent-licensing obligations for downstream end-user products.
+symphonia = { version = "0.5", default-features = false, features = ["isomp4", "mkv", "vorbis"] }
 # --- Container mux (pure Rust) ---
 # `mp4` supports both reading and writing the ISO-BMFF (MP4/M4A) container.
 mp4 = "0.14"
@@ -49,6 +51,8 @@ cc = "1"
 
 [features]
 default = ["console_error_panic_hook"]
+## Opt-in in-WASM AAC decoder. The published npm package does not enable this feature.
+aac-decoder = ["symphonia/aac"]
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"

@@ -8,9 +8,10 @@
 - WASM module (`a_audio_bg.wasm`): 11.4 MB
 - Iterations per stage: 2 (after warm-up)
 
-Inputs are the ~8 s speech fixture tiled to longer lengths, re-encoded to WebM/Opus.
+Inputs are a synthetic ffmpeg-generated tone tiled to ~8 s and ~32 s, then re-encoded
+to WebM/Opus.
 Stages: **decode** (WebM→PCM), **vadTrim** (decode+resample+Silero VAD+splice, all in WASM),
-**encode** (speech PCM→WebM via libopus+muxer), **endToEnd** (the whole WebM→VAD→WebM in
+**encode** (trimmed PCM→WebM via libopus+muxer), **endToEnd** (the whole WebM→VAD→WebM in
 one wasm call — `vadTrimWebm` — where PCM never leaves linear memory).
 
 ## Latency (mean ms)

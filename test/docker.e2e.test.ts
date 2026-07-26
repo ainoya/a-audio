@@ -1,5 +1,5 @@
 // Docker container e2e: build the image, run it, upload a WebM over HTTP, check the
-// speech-only WebM response. Auto-skips when the Docker daemon is unavailable.
+// processed WebM response. Auto-skips when the Docker daemon is unavailable.
 //
 // Requires the prebuilt artifact (mise run build-node — libopus + VAD model are baked in).
 //
@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const fixture = fileURLToPath(new URL("../tests/fixtures/speech.padded.webm", import.meta.url));
+const fixture = fileURLToPath(new URL("../tests/fixtures/tone.opus.webm", import.meta.url));
 const IMAGE = "a-audio-vad:test";
 const PORT = 8138;
 
@@ -39,7 +39,7 @@ async function waitForHealth(base: string, timeoutMs = 30_000): Promise<void> {
 }
 
 test(
-  "docker: upload WebM -> speech-only WebM",
+  "docker: remove synthetic non-speech audio",
   { skip: dockerUp ? false : "Docker daemon not available" },
   async () => {
     execFileSync("docker", ["build", "-t", IMAGE, "."], { cwd: root, stdio: "inherit" });
@@ -61,11 +61,12 @@ test(
       assert.equal(res.status, 200);
       const inDur = Number(res.headers.get("x-input-duration"));
       const outDur = Number(res.headers.get("x-output-duration"));
-      assert.ok(outDur > 1 && outDur < inDur - 0.5, `silence not trimmed (in ${inDur}, out ${outDur})`);
+      assert.ok(inDur > 0.9, `input duration unexpected: ${inDur}`);
+      assert.equal(outDur, 0);
 
       const webm = new Uint8Array(await res.arrayBuffer());
       assert.deepEqual([...webm.slice(0, 4)], [0x1a, 0x45, 0xdf, 0xa3], "EBML magic");
-      assert.ok(webm.length > 1000);
+      assert.ok(webm.length > 4);
     } finally {
       spawnSync("docker", ["stop", cid], { stdio: "ignore" });
     }

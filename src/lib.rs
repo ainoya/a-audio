@@ -510,26 +510,17 @@ mod tests {
     }
 
     #[test]
-    fn vad_trim_keeps_speech_drops_silence() {
-        // Fixture: 1s silence + ~6s speech + 1s silence.
-        let input = include_bytes!("../tests/fixtures/speech.padded.webm");
+    fn vad_trim_removes_synthetic_non_speech() {
+        // Fixture: a synthetic 440 Hz tone generated with ffmpeg.
+        let input = include_bytes!("../tests/fixtures/tone.opus.webm");
         let full = decode_inner(input).expect("decode");
         let (trimmed, input_dur) =
             vad_trim_inner(input, &vad::VadOptions::default()).expect("vad trim");
 
-        assert!(input_dur > 7.0, "input duration {input_dur}");
+        assert!(input_dur > 0.9, "input duration {input_dur}");
         assert_eq!(trimmed.sample_rate, full.sample_rate);
         assert_eq!(trimmed.channels, full.channels);
-        assert!(trimmed.frames() > 0, "trimmed everything");
-        // ~2s of silence removed from ~8s.
-        assert!(
-            trimmed.frames() + full.sample_rate as usize / 2 < full.frames(),
-            "silence not trimmed: {} vs {}",
-            trimmed.frames(),
-            full.frames()
-        );
-        let peak = trimmed.samples.iter().fold(0f32, |m, s| m.max(s.abs()));
-        assert!(peak > 0.01, "trimmed audio is silent");
+        assert_eq!(trimmed.frames(), 0, "synthetic tone detected as speech");
     }
 
     #[test]

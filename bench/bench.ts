@@ -16,9 +16,9 @@ import * as aaudio from "../pkg-node/a_audio.js";
 import { encodeWebmOpus } from "../js/encode.ts";
 import { vadTrimWebm } from "../js/pipeline.ts";
 
-const BASE = fileURLToPath(new URL("../tests/fixtures/speech.padded.webm", import.meta.url));
+const BASE = fileURLToPath(new URL("../tests/fixtures/tone.opus.webm", import.meta.url));
 const ITERS = Number(process.env.BENCH_ITERS ?? 2);
-const REPEATS = [1, 4]; // fixture is ~8s, so ~8s / ~32s inputs (keeps the run quick)
+const REPEATS = [8, 32]; // fixture is ~1s, so ~8s / ~32s inputs (keeps the run quick)
 const gc = (): void => globalThis.gc?.();
 
 const mb = (bytes: number): number => bytes / 1024 / 1024;
@@ -173,9 +173,10 @@ function writeReport(env: Env, rows: Row[]): void {
 - WASM module (\`a_audio_bg.wasm\`): ${round(mb(env.wasmModuleBytes), 1)} MB
 - Iterations per stage: ${env.iters} (after warm-up)
 
-Inputs are the ~8 s speech fixture tiled to longer lengths, re-encoded to WebM/Opus.
+Inputs are a synthetic ffmpeg-generated tone tiled to ~8 s and ~32 s, then re-encoded
+to WebM/Opus.
 Stages: **decode** (WebM→PCM), **vadTrim** (decode+resample+Silero VAD+splice, all in WASM),
-**encode** (speech PCM→WebM via libopus+muxer), **endToEnd** (the whole WebM→VAD→WebM in
+**encode** (trimmed PCM→WebM via libopus+muxer), **endToEnd** (the whole WebM→VAD→WebM in
 one wasm call — \`vadTrimWebm\` — where PCM never leaves linear memory).
 
 ## Latency (mean ms)

@@ -1,6 +1,8 @@
 /target
 /pkg
 /pkg-node
+/pkg-aac
+/pkg-node-aac
 # Assembled npm package (build with `mise run build-npm`).
 /dist
 Cargo.lock

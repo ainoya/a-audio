@@ -35,8 +35,8 @@ cp packaging/package.dist.json dist/package.json
 # 4. Drop the wrapper sources; keep a_audio.d.ts (types for the copied a_audio.js).
 rm -f dist/core.ts dist/index.node.ts dist/index.browser.ts
 
-# 5. License + readme for the published package.
-cp LICENSE-MIT dist/ 2>/dev/null || true
+# 5. Licenses + readme for the published package.
+cp LICENSE-MIT LICENSE-APACHE THIRD_PARTY_LICENSES.html dist/
 cp packaging/README.dist.md dist/README.md 2>/dev/null || true
 
 echo "npm package staged in ./dist ($(du -sh dist | cut -f1))"
