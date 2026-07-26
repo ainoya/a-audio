@@ -1,0 +1,20 @@
+# Keep the build context tiny; the image only needs server.ts, js/, pkg-node/.
+# Everything below is large and/or irrelevant to the runtime image.
+.git
+target
+node_modules
+.venv-onnx
+pkg
+dist
+packaging
+models
+tests
+test
+examples
+src
+build.rs
+native
+Cargo.toml
+Cargo.lock
+mise.toml
+*.md

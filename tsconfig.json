@@ -1,0 +1,19 @@
+{
+  // Type-check only (`tsc --noEmit`, or `mise run typecheck`). At runtime the .ts files
+  // run directly on Node 24 via native type stripping — there is no emit/build step,
+  // which is why relative imports keep their .ts extension (allowImportingTsExtensions).
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["es2024"],
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["server.ts", "js/**/*.ts", "test/**/*.ts", "bench/**/*.ts"]
+}

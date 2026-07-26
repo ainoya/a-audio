@@ -1,0 +1,61 @@
+[package]
+name = "a-audio"
+version = "0.0.0"
+edition = "2021"
+description = "WebM/M4A audio encode & decode library, compiled to WebAssembly for Node.js and the browser"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ainoya/a-audio"
+
+[lib]
+# `cdylib` is required for wasm-bindgen / wasm-pack output.
+# `rlib` keeps the crate usable as a normal Rust dependency and testable on the host target.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+# Surfaces Rust panics as readable errors in the JS console. Enable via the `console_error_panic_hook` feature.
+console_error_panic_hook = { version = "0.1", optional = true }
+
+# --- Decode path (pure Rust) ---
+# Symphonia provides pure-Rust demuxers (MKV/WebM, ISO-MP4/M4A) and decoders (AAC-LC, Vorbis, ...).
+symphonia = { version = "0.5", default-features = false, features = ["isomp4", "mkv", "aac", "vorbis"] }
+# --- Container mux (pure Rust) ---
+# `mp4` supports both reading and writing the ISO-BMFF (MP4/M4A) container.
+mp4 = "0.14"
+tract-onnx = "0.23.4"
+
+# --- Encode path ---
+# No mature pure-Rust Opus encoder exists, so Opus encode/decode uses libopus compiled
+# straight into the wasm32 module by build.rs (the one scoped C exception). The FFI +
+# C-runtime shims live in src/opus_ffi.rs. See CLAUDE.md "Encode & decode: WebM/Opus".
+
+# tract pulls in getrandom; on wasm32 it needs the JS-backed source.
+# `libm` supplies the handful of C math symbols (cos/exp/exp2/log/log10) that the
+# in-module libopus (compiled by build.rs) imports — see src/opus_ffi.rs.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+libm = "0.2"
+
+# Host builds (cargo test/check) have no libopus (build.rs only compiles it for wasm32),
+# so the Opus decode path there uses the pure-Rust `opus-decoder` crate instead.
+# (pure Rust, no unsafe, no FFI — deps: thiserror only). See src/decode.rs.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+opus-decoder = "0.1.1"
+
+# build.rs compiles libopus (v1.5.2) straight into the wasm32 module so PCM never
+# crosses a module boundary; `cc` drives the emsdk clang for that. wasm32-only work.
+[build-dependencies]
+cc = "1"
+
+[features]
+default = ["console_error_panic_hook"]
+
+[dev-dependencies]
+wasm-bindgen-test = "0.3"
+
+[profile.release]
+# WASM ships to clients: optimize for size. NOTE: opt-level=3 was measured to give
+# *identical* decode latency (the bottleneck is the pure-Rust Opus decoder algorithm,
+# not codegen) at +4 MB, so size wins here. See docs/PERFORMANCE.md.
+opt-level = "s"
+lto = true

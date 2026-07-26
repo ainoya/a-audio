@@ -1,0 +1,18 @@
+{
+  "name": "a-audio",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "WebM/M4A audio encode & decode in WebAssembly for Node.js and the browser",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test:node": "node --test 'test/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "^5"
+  }
+}

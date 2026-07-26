@@ -1,0 +1,20 @@
+/target
+/pkg
+/pkg-node
+# Assembled npm package (build with `mise run build-npm`).
+/dist
+Cargo.lock
+node_modules
+
+# libopus source (fetched on demand by `mise run fetch-opus`; compiled into the wasm
+# module by build.rs). The source manifest (native/opus_sources.txt) IS tracked.
+/native/opus
+
+# VAD model (fetched on demand)
+# Raw upstream model is fetched on demand; the folded 16k model is a tracked build
+# input (embedded via include_bytes! — building must not require the Python tooling).
+/models/silero_vad.onnx
+!/models/silero_vad_16k.onnx
+
+# onnx tooling venv
+/.venv-onnx

@@ -1,0 +1,47 @@
+{
+  "env": {
+    "date": "2026-07-22T00:51:10.894Z",
+    "node": "v25.9.0",
+    "os": "Darwin 25.5.0",
+    "cpu": "Apple M1 Pro",
+    "arch": "arm64",
+    "iters": 2,
+    "wasmModuleBytes": 11929056
+  },
+  "rows": [
+    {
+      "seconds": 8.04,
+      "inputKB": 66.9,
+      "latencyMs": {
+        "decode": 10.9,
+        "vadTrim": 160.3,
+        "encode": 42.5,
+        "endToEnd": 201
+      },
+      "memoryMB": {
+        "wasmLinear": 37.2,
+        "rssPeak": 187.9,
+        "rssAfter": 187.9,
+        "v8HeapUsed": 5.7,
+        "arrayBuffers": 0.2
+      }
+    },
+    {
+      "seconds": 32.16,
+      "inputKB": 314.9,
+      "latencyMs": {
+        "decode": 43.5,
+        "vadTrim": 676.7,
+        "encode": 178.7,
+        "endToEnd": 826.9
+      },
+      "memoryMB": {
+        "wasmLinear": 151.2,
+        "rssPeak": 325.9,
+        "rssAfter": 326,
+        "v8HeapUsed": 4.8,
+        "arrayBuffers": 1
+      }
+    }
+  ]
+}

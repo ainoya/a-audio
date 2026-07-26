@@ -1,0 +1,29 @@
+{
+  "name": "a-audio",
+  "version": "0.1.0",
+  "description": "WebM/M4A audio encode & decode (Opus/Vorbis/AAC) in a single WebAssembly module — Silero VAD included. Works in Node, the browser, bundlers, Deno and Workers.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ainoya/a-audio"
+  },
+  "keywords": ["webm", "opus", "m4a", "aac", "audio", "decode", "encode", "vad", "silero", "webassembly", "wasm"],
+  "type": "module",
+  "main": "./index.node.js",
+  "module": "./index.browser.js",
+  "types": "./index.node.d.ts",
+  "exports": {
+    ".": {
+      "node": { "types": "./index.node.d.ts", "default": "./index.node.js" },
+      "browser": { "types": "./index.browser.d.ts", "default": "./index.browser.js" },
+      "deno": { "types": "./index.browser.d.ts", "default": "./index.browser.js" },
+      "default": { "types": "./index.browser.d.ts", "default": "./index.browser.js" }
+    },
+    "./wasm": "./a_audio_bg.wasm",
+    "./raw": {
+      "types": "./a_audio.d.ts",
+      "default": "./a_audio.js"
+    }
+  },
+  "files": ["*.js", "*.d.ts", "*.wasm", "LICENSE-MIT", "README.md"]
+}

@@ -1,0 +1,109 @@
+# a-audio
+
+A Rust library, compiled to WebAssembly, for **encoding and decoding WebM and M4A
+audio** — usable from both Node.js and the browser.
+
+- **WebM** (Matroska container) — Opus / Vorbis audio
+- **M4A** (ISO-BMFF / MP4 container) — AAC audio
+
+The public API works in terms of interleaved 32-bit float PCM, so decoded audio
+drops straight into a Web Audio `AudioBuffer` and encoding accepts the same layout.
+
+> Status: **decode and encode work** for WebM/Opus, verified end-to-end. Decode also
+> works for WebM/Vorbis and M4A/AAC. The pure-Rust **WebM/Opus muxer** is validated with
+> ffprobe/ffmpeg. Opus encode/decode use libopus compiled straight into the wasm module,
+> so it is a single module with one linear memory (PCM never crosses a boundary).
+
+## Requirements
+
+Toolchains are pinned with [mise](https://mise.jdx.dev/):
+
+```sh
+mise install          # provisions rust (latest), node 24, wasm-pack, emsdk
+mise run setup        # adds the wasm32-unknown-unknown target
+```
+
+## Build
+
+```sh
+mise run build         # -> ./pkg      (target: web / bundler)
+mise run build-node    # -> ./pkg-node (target: nodejs)
+mise run build-npm     # -> ./dist     (publishable universal npm package)
+```
+
+All build steps compile libopus into the wasm module via `build.rs` (needs emsdk, and
+`mise run fetch-opus` clones the libopus source — the build steps depend on it).
+
+## Install (npm)
+
+`mise run build-npm` assembles a single package (`dist/`) that works in **Node, the
+browser, bundlers, Deno and Workers** — no native addons, no model files, no runtime deps.
+Publish with `cd dist && npm publish`; consume it with:
+
+```sh
+npm install a-audio
+```
+
+```js
+import { load } from "a-audio";
+
+const audio = await load();               // loads the wasm once (async)
+const { samples, channels, sampleRate } = audio.decode(bytes);
+const webm = audio.encodeWebmOpus(samples, channels, sampleRate);
+
+// Whole WebM -> Silero VAD -> WebM in one call; VAD is tunable (omitted = Silero default).
+const { webm: trimmed } = audio.vadTrimWebm(bytes, { threshold: 0.5, minSilenceMs: 120 });
+```
+
+The correct entry (Node vs browser) is picked automatically via the package's conditional
+`exports`. In Node the wasm is read from disk; in the browser it is fetched next to the
+module (bundlers emit it as an asset).
+
+Encode/decode/mux and the whole VAD pipeline all run inside that one wasm module (libopus +
+the pure-Rust muxer + tract), so no PCM crosses a module boundary.
+
+### Working in this repo
+
+The in-repo glue (`server.ts`, `js/*.ts`, tests, bench) imports the raw wasm-bindgen module
+directly (`import * as aaudio from "./pkg-node/a_audio.js"`; e.g. `aaudio.encodeOpusWebm(pcm,
+channels, sampleRate, bitrate)`). It is written in **TypeScript** and runs directly on Node
+24 via native type stripping — no build/emit step and no runtime dependency. `mise run
+typecheck` (`tsc --noEmit`) type-checks it. Published consumers instead use the `load()` API
+above.
+
+## WebM VAD service (example app)
+
+`server.ts` + `Dockerfile` implement a service that accepts an uploaded WebM, runs
+[Silero VAD](https://github.com/snakers4/silero-vad), and returns a **speech-only** WebM
+(silence removed). The **whole pipeline** — decode (libopus), VAD (via
+[tract](https://github.com/sonos/tract), embedded — no onnxruntime, no external runtime),
+splice, and re-encode (libopus) — runs in a single pure-Rust wasm module, so the PCM never
+enters the Node heap. The service has **no npm dependencies**.
+
+The VAD is tunable via query params (any omitted one falls back to the Silero default):
+`?threshold=0.6&minSpeechMs=200&minSilenceMs=150&speechPadMs=50&bitrate=64000`.
+
+```sh
+mise run build-node
+docker build -t a-audio-vad .
+docker run --rm -p 8080:8080 a-audio-vad
+curl --data-binary @clip.webm -H 'content-type: audio/webm' localhost:8080/process -o speech.webm
+```
+
+## Test
+
+```sh
+mise run test         # Rust unit tests on the host target
+mise run test-node    # Node e2e: encode round trip + WebM->VAD->WebM pipeline + HTTP server
+mise run test-wasm    # wasm-bindgen tests in a headless browser
+mise run typecheck    # type-check the TypeScript glue (tsc --noEmit)
+```
+
+## License
+
+Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) at your option.
+
+Note on dependencies: [Symphonia](https://github.com/pdeljanov/symphonia) is MPL-2.0
+(file-level copyleft — fine to link) and libopus (bundled for the Opus codec) is under the
+BSD 3-Clause license. See [CLAUDE.md](CLAUDE.md) "Licensing & patents" for the full picture,
+including the AAC/M4A patent caveats.

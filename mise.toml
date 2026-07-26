@@ -1,0 +1,89 @@
+[tools]
+rust = "latest"
+# Node 24 (LTS): runs the .ts sources directly via native type stripping. Pinned so the
+# toolchain matches the Docker base image (node:24-slim).
+node = "24"
+# wasm-pack: builds the crate to a Node.js/browser-consumable npm package.
+"cargo:wasm-pack" = "latest"
+emsdk = "latest"
+# TypeScript compiler for `mise run typecheck` (type-check only; the .ts files run
+# directly on Node 24 via native type stripping, no build/emit step at runtime).
+"npm:typescript" = "latest"
+
+[env]
+# Ensure the wasm build target is present.
+# (Installed via the post-install task below.)
+
+[tasks.setup]
+description = "Install the wasm32 target after toolchains are provisioned"
+run = "rustup target add wasm32-unknown-unknown"
+
+[tasks.fetch-opus]
+description = "Fetch libopus source (v1.5.2) for the in-module wasm build (build.rs)"
+# build.rs compiles this straight into the wasm32 crate. Only config.h (PACKAGE_VERSION)
+# is generated — no cmake/emscripten step needed here, just the source + that header.
+run = '''
+set -euo pipefail
+DIR="native/opus"
+if [ ! -d "$DIR" ]; then
+  git clone --depth 1 --branch v1.5.2 https://github.com/xiph/opus.git "$DIR"
+fi
+mkdir -p "$DIR/build-wasm"
+if [ ! -f "$DIR/build-wasm/config.h" ]; then
+  printf '#define PACKAGE_VERSION "1.5.2"\n' > "$DIR/build-wasm/config.h"
+fi
+echo "libopus ready at $DIR"
+'''
+
+[tasks.build]
+description = "Build the npm package (web + Node.js) into ./pkg"
+depends = ["fetch-opus"]
+run = "wasm-pack build --target web --out-dir pkg"
+
+[tasks.build-node]
+description = "Build for Node.js consumers"
+depends = ["fetch-opus"]
+run = "wasm-pack build --target nodejs --out-dir pkg-node"
+
+[tasks.build-npm]
+description = "Assemble the publishable universal npm package into ./dist (node + browser)"
+depends = ["build"]
+run = "bash packaging/build-npm.sh"
+
+[tasks.test]
+description = "Run Rust unit tests on the host target"
+run = "cargo test"
+
+[tasks.test-wasm]
+description = "Run wasm-bindgen tests in headless browser"
+run = "wasm-pack test --headless --firefox"
+
+[tasks.fetch-model]
+description = "Download the raw Silero VAD ONNX model into ./models"
+run = "curl -sL --create-dirs -o models/silero_vad.onnx https://huggingface.co/onnx-community/silero-vad/resolve/main/onnx/model.onnx"
+
+[tasks.prepare-model]
+description = "Regenerate the folded 16k model tract can run (needs the .venv-onnx tooling)"
+depends = ["fetch-model"]
+run = ".venv-onnx/bin/python native/fold_silero.py models/silero_vad.onnx models/silero_vad_16k.onnx"
+
+[tasks.test-node]
+description = "Node e2e (encode round-trip + WebM->VAD->WebM pipeline + HTTP server)"
+# The VAD model AND libopus are compiled into the WASM at build time (build-node),
+# so there is no separate encoder build or model fetch here.
+depends = ["build-node"]
+run = "node --test 'test/*.test.ts'"
+
+[tasks.bench]
+description = "Measure memory & latency; regenerates docs/PERFORMANCE.md"
+depends = ["build-node"]
+run = "node --expose-gc bench/bench.ts"
+
+[tasks.check]
+description = "Type-check the Rust crate without producing artifacts"
+run = "cargo check --all-targets"
+
+[tasks.typecheck]
+description = "Type-check the TypeScript (node/tests/bench); needs pkg-node types"
+depends = ["build-node"]
+run = "tsc --noEmit"
