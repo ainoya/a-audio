@@ -4,10 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A Rust library compiled to WebAssembly (via wasm-bindgen / wasm-pack) that encodes
-and decodes **WebM** (Matroska; Opus/Vorbis), demuxes **M4A** (ISO-BMFF; AAC), and
-optionally decodes AAC when explicitly enabled, for use from both Node.js and the
-browser. The codec strategy is **pure Rust** — avoid
+A Rust library compiled to WebAssembly (via wasm-bindgen / wasm-pack) that decodes
+**WebM** (Matroska; Opus/Vorbis), encodes **WebM/Opus**, demuxes **M4A**
+(ISO-BMFF; AAC), and optionally decodes AAC when explicitly enabled, for use from
+both Node.js and the browser. The codec strategy is **pure Rust** — avoid
 pulling in C/C++ (emscripten/FFI) dependencies; that constraint is a deliberate
 project decision, not an accident. The **one scoped exception is libopus**, compiled
 into the wasm module for Opus encode+decode (no pure-Rust Opus encoder exists; see
@@ -25,8 +25,10 @@ Status:
 - **WebM/Opus ENCODE works** — PCM → in-module libopus → our muxer → `.webm`, all in one
   wasm module (`encodeOpusWebm` in `src/lib.rs`), verified by `test/encode.e2e.test.ts`
   and externally by ffprobe/ffmpeg.
-- **Not done:** the WebCodecs `demux`/`mux` bindings (the AAC path); a first-class
-  browser build of the JS glue (works, but paths point at `pkg-node`).
+- **WebCodecs demux works** — `demux()` exposes WebM/M4A codec configuration and packets
+  for a platform `AudioDecoder`. The generic WebCodecs-output `mux()` binding and M4A
+  muxing are not implemented. The published universal package has working Node and browser
+  entry points; the in-repo server/tests use the separate `pkg-node` development build.
 
 ## What makes it worth building (value proposition)
 
@@ -34,33 +36,38 @@ The core insight: **WebCodecs gives you codecs but no containers.** WebCodecs
 (`AudioDecoder`/`AudioEncoder`) deliberately omits demux/mux, so nothing gets you from
 a `.webm`/`.m4a` file to PCM (or back) on its own. This library is that missing layer.
 
-- **Pairs with WebCodecs** — pure-Rust/WASM demux/mux that feeds coded packets to the
-  platform's codec. Existing container/codec split maps straight onto this.
+- **Pairs with WebCodecs** — pure-Rust/WASM demux feeds coded packets to the platform's
+  codec; WebM/Opus output can be muxed in-WASM. Generic WebCodecs-output muxing is planned.
 - **One build for Node + browser + edge** — no native addons (node-gyp), no per-OS
   binaries; works in Cloudflare Workers / Deno / serverless.
-- **Small & permissively licensed** vs `ffmpeg.wasm` (20-30 MB, LGPL/GPL, heavy). Two
-  audio containers, size-optimized WASM.
-- **Royalty-free path is fully self-contained** — WebM/Opus/Vorbis decode+encode run
-  entirely in WASM, so they work even where WebCodecs is absent (e.g. Node).
+- **Small, dual-licensed core** vs `ffmpeg.wasm` (20-30 MB, LGPL/GPL, heavy). Two audio
+  containers, size-optimized WASM; bundled third-party notices include the MPL-2.0
+  components.
+- **Royalty-free path is fully self-contained** — WebM/Opus encode+decode and
+  WebM/Vorbis decode run entirely in WASM, so they work even where WebCodecs is absent
+  (e.g. Node). Vorbis encode is not implemented.
 - **Known weak corner:** Node + AAC. Node has no native WebCodecs, and an in-WASM AAC
   codec hits patents — so AAC is browser-first; in Node, steer users to Opus.
 
 ## Codec strategy (decided)
 
-**Delegate patented codecs to WebCodecs; keep royalty-free codecs in-WASM.** Two paths,
-selected by codec:
+**Delegate patented codecs to WebCodecs by default; keep royalty-free codecs in-WASM.**
+Two paths are selected by codec and build features:
 
 - **In-WASM path** — Opus/Vorbis (royalty-free) by default. Decode is fully in-crate;
   encode muxes in-crate but the Opus *codec* is bundled libopus-WASM (see
   "Encode: WebM/Opus"). AAC decode is available only in explicit `aac-decoder` builds.
-  JS API: `decode(bytes) -> DecodedAudio`, `encode(samples, ...) -> Uint8Array`.
-- **WebCodecs-delegation path** — for AAC (patent-encumbered), the crate does containers
-  only and never links a patented codec. JS API: `demux(bytes) -> DemuxResult` (codec
-  string + `description` + `EncodedPacket`s, ready for `AudioDecoder.configure()`), and
-  `mux(...)` to re-wrap WebCodecs-encoded packets. See [Licensing & patents](#licensing--patents).
+  JS API: `decode(bytes) -> DecodedAudio`,
+  `encodeOpusWebm(samples, ...) -> Uint8Array`.
+- **WebCodecs-delegation path** — in the standard build, AAC handling stops at the
+  container boundary and does not link an AAC codec. JS API:
+  `demux(bytes) -> DemuxResult` (codec string + `description` + `EncodedPacket`s, ready
+  for `AudioDecoder.configure()`). Generic `mux(...)` for re-wrapping platform-encoded
+  packets is planned, not implemented. See [Licensing & patents](#licensing--patents).
 
-Default output format is **WebM/Opus** (fully in-WASM, patent-clean). When producing MP4,
-prefer Opus-in-MP4 where compatibility allows; use AAC only via the WebCodecs path.
+The implemented output format is **WebM/Opus**, the project's lower-risk, royalty-free
+path. M4A/MP4 output is not implemented. If it is added, prefer Opus-in-MP4 where
+compatibility allows and delegate AAC encoding to a platform codec.
 
 ### Encode & decode: WebM/Opus (done — libopus compiled INTO the wasm module)
 
@@ -159,16 +166,19 @@ Tests (`node --test 'test/*.test.ts'`, or `mise run test-node`):
 
 ## Toolchain & commands
 
-Toolchains are managed by **mise** (`mise.toml`), pinned to latest Rust and Node
-plus `cargo:wasm-pack`. Run tasks through mise so versions stay consistent:
+Toolchains are managed by **mise** (`mise.toml`), pinned to latest Rust and Node,
+plus `cargo:wasm-pack` and `cargo:cargo-about`. Run tasks through mise so versions
+stay consistent:
 
-- `mise install` — provision rust, node, wasm-pack, emsdk
+- `mise install` — provision rust, node, wasm-pack, cargo-about, emsdk
 - `mise run setup` — `rustup target add wasm32-unknown-unknown` (needed once after install)
 - `mise run fetch-opus` — clone libopus source for the in-module wasm build (`build`/`build-node` depend on it)
 - `mise run build` / `mise run build-node` — wasm-pack build for web / Node.js into `pkg/` / `pkg-node/`
   (both trigger `build.rs`, which compiles libopus into the wasm module — needs emsdk)
+- `mise run build-aac` / `mise run build-node-aac` — opt-in builds with the in-WASM AAC decoder
 - `mise run build-npm` — assemble the publishable **universal** npm package into `dist/`
-  (depends on `build`; see "npm distribution")
+  (depends on the standard `build` and generated third-party `licenses`; see "npm distribution")
+- `mise run licenses` — regenerate `THIRD_PARTY_LICENSES.html` for the standard wasm build
 - `mise run check` — `cargo check --all-targets` (fast type-check, no wasm, no libopus)
 - `mise run test` — host-target Rust unit tests (`cargo test`; Opus via pure-Rust `opus-decoder`)
 - `mise run test-wasm` — `wasm-pack test --headless --firefox`
@@ -226,19 +236,26 @@ then `import { load } from "a-audio"`).
 
 ## Architecture
 
-Four layers, bottom to top. The key design choice is that **containers and codecs
-are decoupled**: the container layer moves opaque coded packets, and never decodes
-samples; the codec layer converts packets <-> PCM, and never touches container bytes.
-The pipeline in `lib.rs` is the only place they meet.
+The intended architecture keeps containers and codecs decoupled, but the current
+implementation has two paths. The WebCodecs-delegation path exposes opaque packets through
+`src/demux.rs`. The self-contained decode path in `src/decode.rs` pragmatically combines a
+Symphonia format reader with Symphonia/libopus decoding. The traits under `src/container/`
+and `src/codec/` describe the target separation; several implementations are still
+scaffolding and are not the path used by `decode()`.
 
 - `src/format.rs` — `Container` (WebM, M4a) and `Codec` (Opus, Vorbis, Aac) enums;
   `Container::sniff()` detects format from magic bytes (EBML `1A 45 DF A3`; ISO `ftyp`).
-- `src/container/` — `Demuxer`/`Muxer` traits over `Packet` + `TrackInfo`.
-  `webm.rs` (Matroska), `mp4.rs` (ISO-BMFF).
-- `src/codec/` — `Decoder`/`Encoder` traits converting `Packet`s <-> `pcm::AudioBuffer`.
-  `opus.rs`, `vorbis.rs`, `aac.rs`.
+- `src/demux.rs` — implemented standalone WebM/M4A demux for the WebCodecs path.
+- `src/decode.rs` — implemented self-contained WebM and optional M4A decode path.
+- `src/container/` — `Demuxer`/`Muxer` traits over `Packet` + `TrackInfo`; the WebM/Opus
+  muxer is implemented, while standalone WebM/M4A demux and M4A mux trait implementations
+  remain scaffolding.
+- `src/codec/` — target `Decoder`/`Encoder` trait structure. The Opus, Vorbis, and AAC
+  trait implementations remain scaffolding; production decode currently lives in
+  `src/decode.rs`.
 - `src/pcm.rs` — `AudioBuffer`: the neutral interchange type. Samples are **interleaved
-  f32** (L,R,L,R,...) to match Web Audio `AudioBuffer` layout and minimize JS-side work.
+  f32** (L,R,L,R,...). Web Audio `AudioBuffer` exposes separate arrays per channel, so JS
+  callers must deinterleave when copying into it.
 - `src/error.rs` — `AudioError` + `Result`; converts to a thrown JS `Error` at the boundary
   via `JsError` (a real `Error` with a populated `.message` and `instanceof Error`, NOT a bare
   string). Failure contract (fuzz-verified — bad input never crashes the process or poisons the
@@ -255,12 +272,13 @@ The pipeline in `lib.rs` is the only place they meet.
   `decode_inner` is the host-testable Rust entry point (no `JsValue`).
 
 Data flow:
-- Decode: `bytes -> Demuxer -> packets -> Decoder -> AudioBuffer`
-- Encode: `AudioBuffer -> Encoder -> packets -> Muxer -> bytes`
+- Self-contained decode: `bytes -> Symphonia format reader -> Symphonia/libopus -> AudioBuffer`
+- Platform decode: `bytes -> demux() -> encoded packets -> WebCodecs AudioDecoder`
+- WebM/Opus encode: `AudioBuffer -> libopus -> packets -> WebmMuxer -> bytes`
 
-When adding a codec or container, implement the relevant trait in its module and wire
-it into the pipeline in `lib.rs` — do not let container code decode or codec code parse
-containers.
+When extending the architecture, keep container parsing and codec work separate where
+practical. Either complete and wire the relevant traits or update the integrated
+`decode.rs` path explicitly; do not describe scaffolding as implemented functionality.
 
 ## Codec landscape (important constraint)
 
@@ -281,7 +299,8 @@ Before adding a dependency, verify it is actually pure Rust (no `*-sys` C bindin
   default but can be explicitly compiled in with `aac-decoder`.
 - **WebM muxing** is implemented in pure Rust — a minimal Matroska writer in
   `container/webm.rs` (single Opus track, SimpleBlocks, cluster-split on the i16 timecode
-  limit; no cues/seeking). Externally validated with ffprobe/ffmpeg. `mp4` covers M4A muxing.
+  limit; no cues/seeking). Externally validated with ffprobe/ffmpeg. The `mp4` dependency
+  can write ISO-BMFF, but M4A muxing is not yet wired into this library.
 
 The default in-WASM codec work is Opus (libopus) + Vorbis (Symphonia decode). AAC goes
 in-WASM only when the `aac-decoder` Cargo feature is explicitly enabled; the published npm
@@ -302,7 +321,8 @@ Two independent axes — pure Rust addresses only the first:
   published npm package. Confirm the license of any new dependency before adding it.
 - **Patents (follow the algorithm, not the language).** Reimplementing a codec in pure
   Rust does NOT avoid its patents.
-  - **Opus, Vorbis, WebM/Matroska** — royalty-free by design. Safe to implement.
+  - **Opus, Vorbis, WebM/Matroska** — royalty-free by design and the project's
+    lower-risk implementation path.
   - **AAC (M4A default)** — patent-encumbered (Via LA pool); encode and decode can both
     be royalty-bearing. Pure Rust does not change this. Core AAC-LC patents (1997-era)
     are likely largely expired, but HE-AAC (SBR/PS) and jurisdiction differences remain.
