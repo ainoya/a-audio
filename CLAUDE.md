@@ -236,7 +236,14 @@ The pipeline in `lib.rs` is the only place they meet.
   `opus.rs`, `vorbis.rs`, `aac.rs`.
 - `src/pcm.rs` — `AudioBuffer`: the neutral interchange type. Samples are **interleaved
   f32** (L,R,L,R,...) to match Web Audio `AudioBuffer` layout and minimize JS-side work.
-- `src/error.rs` — `AudioError` + `Result`; converts to a thrown JS `Error` at the boundary.
+- `src/error.rs` — `AudioError` + `Result`; converts to a thrown JS `Error` at the boundary
+  via `JsError` (a real `Error` with a populated `.message` and `instanceof Error`, NOT a bare
+  string). Failure contract (fuzz-verified — bad input never crashes the process or poisons the
+  singleton instance): most malformed/unsupported input throws a clean typed error; some
+  *truncated* WebM trips a `panic!` inside the `symphonia` MKV demuxer that surfaces as a
+  catchable `RuntimeError("unreachable")` — unavoidable to convert to a typed error because
+  `wasm32-unknown-unknown` uses `panic = abort` (no `catch_unwind`). Both are catchable and the
+  instance stays reusable. Upload-size caps and threading are the embedder's concern, not ours.
 - `src/opus_ffi.rs` — **wasm32 only**: FFI to in-module libopus + its C-runtime shims
   (malloc/free, cos/exp/exp2/log/log10). Compiled by `build.rs`. See "Encode & decode".
 - `src/lib.rs` — wasm-bindgen entry. Public JS API: `decode(bytes) -> DecodedAudio`

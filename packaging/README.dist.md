@@ -51,6 +51,18 @@ const { webm: trimmed, inputDurationSec, outputDurationSec } = audio.vadTrimWebm
 - `demux(bytes)` / `muxOpusWebm(...)` — WebCodecs-delegation path (AAC etc.).
 - `raw` — the underlying wasm-bindgen module (also importable as `a-audio/raw`).
 
+### Error handling
+
+Every call throws a real JS `Error` with a populated `.message`, so wrap calls in
+`try/catch`. Malformed/truncated/unsupported input fails without crashing the process or
+corrupting the module — the same loaded instance stays usable (verified by fuzzing). Most
+bad input throws a descriptive `Error` (`"unsupported format: ..."`); some *truncated* WebM
+trips an assertion in the `symphonia` demuxer and surfaces as a catchable `RuntimeError`
+(`"unreachable"`) — still catchable and non-fatal. Treat any throw as bad input.
+
+Enforcing upload size limits and choosing a threading model (the call is synchronous — offload
+to a worker if you must keep an event loop responsive) are the embedder's responsibility.
+
 ### Notes
 
 - **Node** loads the wasm from disk; **browsers/bundlers** fetch it next to the module

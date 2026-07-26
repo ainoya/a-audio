@@ -1,7 +1,7 @@
 //! Unified error type. Every public fallible function returns [`AudioError`],
 //! which converts into a JS exception at the wasm-bindgen boundary.
 
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsError, JsValue};
 
 #[derive(Debug)]
 pub enum AudioError {
@@ -28,10 +28,13 @@ impl std::fmt::Display for AudioError {
 
 impl std::error::Error for AudioError {}
 
-/// Bridge to JS: `AudioError` becomes a thrown `Error` on the JS side.
+/// Bridge to JS: `AudioError` becomes a thrown JS `Error` on the JS side.
+///
+/// We construct a real `Error` (via `JsError`) rather than throwing a bare string,
+/// so callers get a proper `err.message` and `err instanceof Error === true`.
 impl From<AudioError> for JsValue {
     fn from(e: AudioError) -> Self {
-        JsValue::from_str(&e.to_string())
+        JsError::new(&e.to_string()).into()
     }
 }
 

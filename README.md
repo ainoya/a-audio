@@ -71,6 +71,27 @@ channels, sampleRate, bitrate)`). It is written in **TypeScript** and runs direc
 typecheck` (`tsc --noEmit`) type-checks it. Published consumers instead use the `load()` API
 above.
 
+## Error handling
+
+Every fallible call throws a real JS `Error` with a populated `.message` (e.g.
+`"unsupported format: could not sniff container"`, `"container error: ..."`), so wrap calls
+in `try/catch`. Malformed, truncated or unsupported input fails in one of two ways — and
+**neither crashes the process nor corrupts the module**; the same instance stays usable
+afterwards (verified by fuzzing garbage / truncated / bit-flipped input):
+
+- **Clean error** — unrecognized or unsupported input throws an `Error` whose message names
+  the problem.
+- **Trap** — some *truncated* WebM inputs trip an assertion inside the `symphonia` MKV
+  demuxer, surfacing as a catchable `RuntimeError` (message `"unreachable"`). This is a known
+  upstream limitation: `wasm32-unknown-unknown` compiles with `panic = abort`, so such a
+  panic cannot be converted into a typed error — only caught. It remains catchable and
+  non-fatal.
+
+Practical guidance: always `try/catch`, treat any throw as bad input (return a 4xx from a
+server), and note that a long-running process does **not** need to recreate the module after
+a failed input — enforcing upload size limits and choosing a threading model are the
+embedder's responsibility, not the library's.
+
 ## WebM VAD service (example app)
 
 `server.ts` + `Dockerfile` implement a service that accepts an uploaded WebM, runs
